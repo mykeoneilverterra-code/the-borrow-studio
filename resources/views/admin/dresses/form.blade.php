@@ -1,0 +1,14 @@
+@extends('layouts.admin')
+@section('content')
+@php($editing = $dress->exists)
+<div class="admin-heading"><div><span class="mini-label">DRESS INVENTORY</span><h1>{{ $editing ? 'Edit dress' : 'Add a dress' }}</h1></div><a href="{{ route('admin.dresses.index') }}" class="admin-back">← BACK TO INVENTORY</a></div>
+@if($errors->any())<div class="form-errors"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+<form method="POST" action="{{ $editing ? route('admin.dresses.update', $dress) : route('admin.dresses.store') }}" class="admin-form">@csrf @if($editing)@method('PUT')@endif
+<div class="field-grid"><label class="field">DRESS NAME<input required name="name" value="{{ old('name',$dress->name) }}"></label><label class="field">URL SLUG<input required name="slug" value="{{ old('slug',$dress->slug) }}" placeholder="e.g. satin-evening-gown"></label></div>
+<div class="field-grid"><label class="field">OCCASION<select name="category_id" required><option value="">Choose category</option>@foreach($categories as $category)<option value="{{ $category->id }}" @selected(old('category_id',$dress->category_id)==$category->id)>{{ $category->name }}</option>@endforeach</select></label><label class="field">SIZE<input required name="size" value="{{ old('size',$dress->size) }}" placeholder="S, M, L…"></label></div>
+<div class="field-grid"><label class="field">COLOR<input required name="color" value="{{ old('color',$dress->color) }}"></label><label class="field">PHOTO PATH<input type="text" name="image_url" value="{{ old('image_url',$dress->image_url) }}" placeholder="/images/dresses/bella-sm-beige-01.png"></label></div>
+<div class="field-grid"><label class="field">DAILY RENTAL PRICE (₱)<input required type="number" min="0" step="0.01" name="rental_price" value="{{ old('rental_price',$dress->rental_price ?? 0) }}"></label><label class="field">REFUNDABLE DEPOSIT (₱)<input required type="number" min="0" step="0.01" name="deposit" value="{{ old('deposit',$dress->deposit ?? 0) }}"></label></div>
+<label class="field">DESCRIPTION<textarea name="description" rows="4">{{ old('description',$dress->description) }}</textarea></label>
+<div class="field-grid"><label class="field">VISIBLE ON STOREFRONT<select name="is_active"><option value="1" @selected(old('is_active',$dress->exists ? (int)$dress->is_active : 1)==1)>Yes</option><option value="0" @selected(old('is_active',$dress->exists ? (int)$dress->is_active : 1)==0)>No</option></select></label><label class="field">FEATURED<select name="is_featured"><option value="0" @selected(old('is_featured',$dress->is_featured ?? 0)==0)>No</option><option value="1" @selected(old('is_featured',$dress->is_featured ?? 0)==1)>Yes</option></select></label></div>
+<button class="button-primary" type="submit">{{ $editing ? 'SAVE CHANGES' : 'ADD TO COLLECTION' }} ↗</button></form>
+@endsection

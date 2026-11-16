@@ -1,0 +1,11 @@
+THE BORROW STUDIO: luxury redesign for the existing THE BORROW Laravel project.
+
+1) Keep your existing project folder named: the-borrow
+2) Copy the ZIP's app/, database/, resources/, routes/ and vite.config.js into it (MERGE files).
+3) Set APP_NAME="The Borrow Studio" in your existing .env. DB_DATABASE stays the_borrow.
+4) Run: php artisan config:clear && php artisan view:clear && npm install
+5) Terminals: php artisan serve AND npm run dev
+6) Open http://127.0.0.1:8000
+
+DO NOT re-run composer create-project. DO NOT run migrate:fresh --seed on existing customer/rental data.
+Sample photos need replacing with your actual dress photography.

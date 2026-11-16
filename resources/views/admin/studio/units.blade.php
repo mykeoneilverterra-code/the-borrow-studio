@@ -1,0 +1,14 @@
+@extends('layouts.admin')
+@section('title','Physical inventory')
+@section('section_label','PHYSICAL INVENTORY')
+@section('content')
+<div class="studio-heading"><div><p class="eyebrow">YOUR DRESS COLLECTION</p><h1>Physical dress units</h1><p>Track each actual dress by a unique internal code and condition.</p></div></div>
+<p class="studio-note"><strong>Important:</strong> This register is separate from dress variants. Existing checkout still conservatively permits only one overlapping booking per variant. Adding extra physical units here does not increase checkout capacity until unit-aware booking is built and tested.</p>
+@if(in_array(auth()->user()->borrow_role,['owner','manager']))
+<section class="studio-panel"><h2>Register physical unit</h2><form action="{{ route('admin.studio.units.store') }}" method="POST" class="studio-filter">@csrf<label>Dress variant<select name="dress_id" required><option value="">Select a dress</option>@foreach($dresses as $d)<option value="{{ $d->id }}">{{ $d->name }} · {{ $d->size }} / {{ $d->color }}</option>@endforeach</select></label><label>Unique unit code<input name="unit_code" required maxlength="64" placeholder="e.g. CEL-BLK-L-001"></label><label>Condition<select name="condition"><option value="ready">Ready</option><option value="cleaning">Cleaning</option><option value="repair">Needs repair</option><option value="retired">Retired</option></select></label><label>Notes<input name="notes" maxlength="1000"></label><button class="button-primary">Add physical unit</button></form></section>
+@endif
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Unit code</th><th>Dress variant</th><th>Condition</th><th>Active</th><th>Update</th></tr></thead><tbody>
+@forelse($units as $u)<tr><td><strong>{{ $u->unit_code }}</strong></td><td>{{ $u->dress_name }}<small>{{ $u->size }} / {{ $u->color }}</small></td><td>{{ ucfirst($u->condition) }}</td><td>{{ $u->is_active?'Yes':'No' }}</td><td>
+@if(in_array(auth()->user()->borrow_role,['owner','manager']))<form action="{{ route('admin.studio.units.update',$u->id) }}" method="POST" class="studio-rowform">@csrf @method('PATCH')<select name="condition" aria-label="Condition">@foreach(['ready','cleaning','repair','retired'] as $c)<option value="{{ $c }}" @selected($u->condition===$c)>{{ ucfirst($c) }}</option>@endforeach</select><select name="is_active" aria-label="Active status"><option value="1" @selected($u->is_active)>Active</option><option value="0" @selected(!$u->is_active)>Inactive</option></select><input name="notes" value="{{ $u->notes }}" maxlength="1000" aria-label="Notes"><button>Save</button></form>@else View only @endif
+</td></tr>@empty<tr><td colspan="5">No physical units entered yet. Existing dress listings remain available.</td></tr>@endforelse</tbody></table></div><div class="admin-pager">{{ $units->links() }}</div>
+@endsection
