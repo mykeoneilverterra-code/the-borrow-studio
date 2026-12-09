@@ -1,0 +1,11 @@
+/* Scoped to password recovery; does not alter the existing login. */
+.recovery-screen .login-mark { margin-bottom: clamp(24px, 5vh, 56px); }
+.recovery-screen .login-content h1 { font-size: clamp(38px, 4.1vw, 62px); line-height: 1.02; letter-spacing: -.04em; margin: 16px 0 18px; overflow-wrap: anywhere; }
+.recovery-screen .login-content h1 em { display: block; color: #a78660; }
+.recovery-screen .login-panel { padding-top: 32px; padding-bottom: 32px; }
+.recovery-screen .login-description { max-width: 100%; font-size: 14px; margin-bottom: 20px; }
+.recovery-screen .login-content .field { margin: 14px 0; }
+.recovery-screen .login-content .button-primary { margin-top: 16px; }
+.recovery-screen .login-footnote { margin: 20px 0; }
+.recovery-screen .login-home { font-size: 11px; }
+.recovery-screen .recovery-error { color: #9d2929; font-size: 13px; margin: -6px 0 12px; }

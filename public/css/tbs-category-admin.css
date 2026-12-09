@@ -1,0 +1,19 @@
+.tbs-cat { min-width: 0; }
+.tbs-cat h1 { overflow-wrap: anywhere; }
+.tbs-cat-panel { background: #fff; border: 1px solid #e6d9cd; border-radius: 12px; padding: clamp(16px, 2vw, 28px); margin-top: 18px; min-width: 0; }
+.tbs-cat-search { margin-bottom: 24px; }
+.tbs-cat-search label, .tbs-cat-form label { display: block; font-size: 12px; font-weight: 700; color: #806a5d; text-transform: uppercase; letter-spacing: .045em; margin-bottom: 8px; }
+.tbs-cat-search > div, .tbs-cat-actions, .tbs-cat-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tbs-cat input { font: inherit; color: #332923; background: #fdfbf8; border: 1px solid #bba99b; border-radius: 5px; padding: 12px; width: min(100%, 420px); min-width: 0; box-sizing: border-box; }
+.tbs-cat input:focus-visible, .tbs-cat a:focus-visible, .tbs-cat button:focus-visible { outline: 2px solid #80634e; outline-offset: 3px; }
+.tbs-cat-form { max-width: 660px; }
+.tbs-cat-form input { width: 100%; }
+.tbs-cat-form .tbs-cat-actions { margin-top: 24px; }
+.tbs-cat-error { color: #9a2727; font-size: 13px; }
+.tbs-cat-protected { color: #806a5d; font-size: 12px; }
+.tbs-cat .admin-table-wrap { overflow-x: auto; }
+.tbs-cat .admin-table td { overflow-wrap: anywhere; }
+.tbs-cat .row-actions { flex-wrap: wrap; }
+.tbs-cat-pages { justify-content: space-between; margin-top: 18px; color: #806a5d; font-size: 13px; }
+.tbs-cat-delete { margin-top: 20px; }
+@media (max-width: 600px) { .tbs-cat-search > div { align-items: stretch; } .tbs-cat-search input { width: 100%; } }

@@ -1,0 +1,30 @@
+/* Phase 6.1: scoped; no changes to storefront photo cards or admin UI. */
+.tbs6-summary,.tbs6-review{box-sizing:border-box;max-width:100%;margin:20px 0 26px;padding:24px;background:#fbf8f5;border:1px solid #dbc9bc;border-radius:12px;color:#352922;box-shadow:0 9px 30px rgba(44,30,24,.04)}
+.tbs6-summary *,.tbs6-review *{box-sizing:border-box}
+.tbs6-kicker{font:600 11px/1.4 system-ui,sans-serif;letter-spacing:.15em;color:#806454}
+.tbs6-summary h3,.tbs6-review h3{font:400 clamp(25px,2.8vw,34px)/1.2 Georgia,serif;color:#37281f;margin:9px 0 10px}
+.tbs6-intro,.tbs6-note{font:400 14px/1.6 system-ui,sans-serif;color:#6f5d52;margin:0 0 14px}
+.tbs6-note{margin:15px 0 0;font-size:13px}
+.tbs6-breakdown{margin:14px 0 0;padding:0;font:400 14px/1.5 system-ui,sans-serif}
+.tbs6-breakdown>div{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:11px 0;border-bottom:1px solid #e5d9d0}
+.tbs6-breakdown dt{color:#6a5549;flex:1 1 50%}
+.tbs6-breakdown dd{margin:0;color:#33271f;font-weight:600;text-align:right;max-width:65%;overflow-wrap:anywhere}
+.tbs6-breakdown .tbs6-total{margin-top:6px;padding:14px 0;border-bottom:2px solid #b49582;font-weight:700}
+.tbs6-total dd{font-size:22px;color:#473025}
+.tbs6-error{margin:14px 0 0;padding:11px 12px;font:600 13px/1.5 system-ui,sans-serif;background:#fff1ed;color:#863e35;border-radius:6px}
+.tbs6-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+.tbs6-actions button{font:600 13px/1.3 system-ui,sans-serif;cursor:pointer;padding:13px 18px;min-height:44px;border-radius:4px}
+.tbs6-primary{color:#fff;background:#51392d;border:1px solid #51392d}
+.tbs6-secondary{color:#51392d;background:#fff;border:1px solid #c5ad9e}
+.tbs6-actions button:focus-visible{outline:3px solid #9a6e4b;outline-offset:3px}
+.tbs6-review[hidden],.tbs6-summary[hidden],.tbs6-error[hidden]{display:none!important}
+@media(max-width:650px){.tbs6-summary,.tbs6-review{margin:14px 0 20px;padding:18px}.tbs6-breakdown>div{gap:8px}.tbs6-actions{flex-direction:column}.tbs6-actions button{width:100%}.tbs6-total dd{font-size:19px}}
+@media(prefers-reduced-motion:reduce){.tbs6-summary,.tbs6-review{scroll-behavior:auto}}
+
+/* Phase 6.1 auto-return / optional extension. Existing date input stays submitted. */
+.tbs6-rental-controls{margin:18px 0 16px;display:grid;gap:7px}
+.tbs6-rental-controls label{font:600 11px/1.4 system-ui,sans-serif;letter-spacing:.13em;text-transform:uppercase;color:#6a5549}
+.tbs6-rental-controls select{display:block;box-sizing:border-box;max-width:100%;width:100%;min-height:45px;padding:10px 12px;border:1px solid #d8c8bd;border-radius:4px;background:#fff;color:#352922;font:400 14px system-ui,sans-serif}
+.tbs6-rental-controls select:focus-visible{outline:3px solid #9a6e4b;outline-offset:2px}
+.tbs6-rental-controls p{font:400 12px/1.6 system-ui,sans-serif;color:#6f5d52;margin:0}
+.booking-form #tbs-return-date[readonly]{background-color:#f5f1ed;color:#6d594c;cursor:default}

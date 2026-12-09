@@ -1,0 +1,25 @@
+/* Dress photo editor, scoped to the admin dress form. */
+.dress-photo-editor{margin:12px 0 28px;padding:20px;border:1px solid #ded1c5;background:#f8f3ed}
+.dress-photo-intro{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:18px}
+.dress-photo-intro h2{font-family:Georgia,'Times New Roman',serif;font-weight:normal;font-size:29px;line-height:1.15;margin:6px 0 0;color:#3a2e27}
+.dress-photo-intro p{max-width:330px;font-size:13px;line-height:1.6;color:#806a5b;margin:0}
+.dress-photo-grid{display:grid;grid-template-columns:minmax(190px,300px) minmax(0,1fr);gap:24px;align-items:start}
+.dress-photo-preview{position:relative;aspect-ratio:3/4;overflow:hidden;background:#eadfd3;border:1px solid #e0d0c2;display:flex;align-items:center;justify-content:center}
+.dress-photo-preview img{width:100%;height:100%;object-fit:contain;background:#f0e8df}
+.dress-photo-preview img[hidden],.dress-photo-preview [hidden]{display:none!important}
+#dress-photo-placeholder{text-align:center;color:#8b7667;display:flex;flex-direction:column;gap:7px;align-items:center}
+#dress-photo-placeholder span{font-size:36px}
+#dress-photo-placeholder small{font-size:12px}
+.dress-photo-preview-label{position:absolute;bottom:12px;left:12px;background:#fffaf4df;padding:7px 10px;color:#5c4536;font-size:10px;font-weight:700;letter-spacing:.1em}
+.dress-photo-actions{padding:2px 0}
+.dress-photo-file-label{font-weight:700;font-size:12px;color:#574436;display:block;margin:0 0 2px}
+.dress-photo-actions input[type=file]{display:block;width:100%;max-width:440px;padding:12px;border:1px dashed #aa9381;background:#fffaf6;font-size:13px;color:#513e32;cursor:pointer}
+.dress-photo-help{font-size:12px;line-height:1.65;color:#725e51;margin:9px 0 16px;max-width:440px}
+.dress-photo-help code{overflow-wrap:anywhere;font-size:11px;color:#4f382b}
+.dress-photo-secondary,.dress-photo-text-link{display:inline-block;color:#694836;text-decoration:underline;text-underline-offset:4px;font-weight:650;font-size:12px}
+.dress-photo-secondary{border:0;background:transparent;padding:4px 0;cursor:pointer}
+.dress-photo-secondary[hidden]{display:none}
+.dress-photo-restore{margin:15px 0 6px;font-size:13px;display:flex;gap:10px;align-items:center;cursor:pointer;color:#42342d}
+.dress-photo-actions .dress-photo-restore input{width:18px;height:18px;min-height:0;margin:0;accent-color:#735242}
+.dress-photo-divider{height:1px;background:#dfd1c5;margin:18px 0 14px}
+@media(max-width:880px){.dress-photo-intro{display:block}.dress-photo-intro p{margin:12px 0}.dress-photo-grid{grid-template-columns:1fr}.dress-photo-preview{max-width:300px}}
