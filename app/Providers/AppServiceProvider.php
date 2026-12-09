@@ -19,6 +19,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\Dress::class, \App\Policies\DressPolicy::class);
+        \Illuminate\Support\Facades\Gate::define('manage-staff', fn (\App\Models\User $user): bool =>
+            (bool) $user->is_admin && (bool) $user->borrow_active && $user->borrow_role === 'owner');
+        \Illuminate\Auth\Notifications\ResetPassword::createUrlUsing(fn ($user, string $token) =>
+            route('admin.password.reset', ['token' => $token, 'email' => $user->getEmailForPasswordReset()]));
     }
 }

@@ -68,6 +68,17 @@ function doPost(e) {
       return tbsJson({success: false, error: 'Unauthorized'});
     }
 
+    // WEBDEV3 Phase 4: authenticated, read-only integration health check.
+    if (data.action === 'health') {
+      const ss = tbsSpreadsheet();
+      return tbsJson({
+        success: true,
+        action: 'health',
+        monthly_tabs: ss.getSheets().filter(sheet => tbsIsMonthlySheet(sheet.getName())).length,
+        base_year: TBS_YEAR
+      });
+    }
+
     const required = [
       'booking_id', 'dress_name', 'pickup_date', 'return_date',
       'pickup_location', 'client_name', 'gcash_number',

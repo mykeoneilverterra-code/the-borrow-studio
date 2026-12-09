@@ -27,7 +27,7 @@ class BorrowAdminAccessTest extends TestCase
     public function test_admin_can_open_dashboard_and_reservations(): void
     {
         $user = User::factory()->create();
-        $user->forceFill(['is_admin' => true])->save();
+        $user->forceFill(['is_admin' => true, 'borrow_role' => 'owner', 'borrow_active' => true])->save();
         $this->actingAs($user)->get('/admin')->assertOk();
         $this->actingAs($user)->get('/admin/rentals')->assertOk();
     }
@@ -41,4 +41,16 @@ class BorrowAdminAccessTest extends TestCase
             'password' => 'OrdinaryUserPassword123!',
         ])->assertSessionHasErrors('email');
     }
+    public function test_disabled_admin_cannot_login(): void
+    {
+        $user = User::factory()->create(['password' => bcrypt('DisabledPassword123!')]);
+        $user->forceFill(['is_admin' => true, 'borrow_role' => 'staff', 'borrow_active' => false])->save();
+
+        $this->post('/admin/login', [
+            'email' => $user->email,
+            'password' => 'DisabledPassword123!',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
 }

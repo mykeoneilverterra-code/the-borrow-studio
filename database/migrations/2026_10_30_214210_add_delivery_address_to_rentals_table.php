@@ -9,17 +9,19 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('rentals', function (Blueprint $table) {
-            $table->text('delivery_address')
-                ->nullable()
-                ->after('email');
-        });
+        // The earlier 2026_10_30_000001 migration may already create this field.
+        if (! Schema::hasColumn('rentals', 'delivery_address')) {
+            Schema::table('rentals', function (Blueprint $table) {
+                $table->text('delivery_address')
+                    ->nullable()
+                    ->after('email');
+            });
+        }
     }
 
     public function down(): void
     {
-        Schema::table('rentals', function (Blueprint $table) {
-            $table->dropColumn('delivery_address');
-        });
+        // The earlier migration also creates this column. Do not drop
+        // customer delivery addresses when rolling back this migration.
     }
 };

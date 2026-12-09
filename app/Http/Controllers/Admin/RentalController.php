@@ -14,12 +14,12 @@ use Illuminate\Validation\ValidationException;
 class RentalController extends Controller
 {
     private const TRANSITIONS = [
-        'pending' => ['cancelled'],
-        'reserved' => ['confirmed', 'picked_up', 'cancelled'],
-        'confirmed' => ['picked_up', 'cancelled'],
-        'picked_up' => ['ongoing', 'returned', 'late'],
-        'ongoing' => ['returned', 'late'],
-        'late' => ['returned'],
+        'pending' => ['cancelled'], // Offline requests must be verified via verifyRentalPayment().
+        'reserved' => ['confirmed', 'cancelled'],
+        'confirmed' => ['cancelled'],
+        'picked_up' => ['late'],
+        'ongoing' => ['late'],
+        'late' => [],
         'returned' => [],
         'cancelled' => [],
         'pending_payment' => [],
@@ -48,7 +48,7 @@ class RentalController extends Controller
 
     public function show(Rental $rental)
     {
-        $rental->load('dress');
+        $rental->load(['dress', 'dressUnit']);
         $allowed = self::TRANSITIONS[$rental->status] ?? [];
         $audit = DB::table('borrow_admin_audit_logs')
             ->where('rental_id', $rental->id)->latest()->limit(20)->get();
@@ -60,7 +60,6 @@ class RentalController extends Controller
         $data = $request->validate([
             'status' => ['required', Rule::in(Rental::STATUSES)],
             'note' => ['nullable', 'string', 'max:1000'],
-            'inspected' => ['nullable', 'accepted'],
         ]);
 
         $updated = DB::transaction(function () use ($rental, $data, $request) {
@@ -70,20 +69,19 @@ class RentalController extends Controller
             $next = $data['status'];
             if (!in_array($next, self::TRANSITIONS[$locked->status] ?? [], true)) {
                 throw ValidationException::withMessages([
-                    'status' => 'This status change is not permitted. PayMongo controls payment confirmation.',
+                    'status' => 'This status change is not permitted. Verify actual rental payment separately before confirmation.',
                 ]);
             }
-            if (in_array($next, ['picked_up', 'ongoing'], true) &&
-                ($locked->payment_status !== 'paid' || !$locked->rental_paid_at || $locked->deposit_status !== 'held' || !$locked->deposit_received_at)) {
+            // Confirming an old/legacy booking still requires verified payment.
+            // Check again under the rental lock, not only in permission middleware.
+            if ($next === 'confirmed' &&
+                ($locked->payment_status !== 'paid' || !$locked->rental_paid_at)) {
                 throw ValidationException::withMessages([
-                    'status' => 'Cannot release the dress until verified rental payment and security deposit are recorded.',
+                    'status' => 'Payment must be verified before confirming this reservation.',
                 ]);
             }
-            if ($next === 'returned' && !$request->boolean('inspected')) {
-                throw ValidationException::withMessages([
-                    'inspected' => 'Confirm that the dress has physically returned and been inspected.',
-                ]);
-            }
+            // The Admin V3 fulfillment routes exclusively handle dispatch,
+            // delivery and physical returns so records cannot be bypassed.
             if ($next === 'cancelled' && strlen(trim((string) ($data['note'] ?? ''))) < 6) {
                 throw ValidationException::withMessages([
                     'note' => 'A cancellation reason (at least 6 characters) is required.',
@@ -98,13 +96,75 @@ class RentalController extends Controller
         return $this->syncAndBack($sheets, $updated);
     }
 
+    /**
+     * Record an independently verified offline rental-fee payment.
+     * This never collects money. It is only for new manual requests; a legacy
+     * PayMongo checkout cannot be converted using this admin action.
+     */
+    public function verifyRentalPayment(Request $request, Rental $rental, GoogleSheetsBookingSync $sheets)
+    {
+        $data = $request->validate([
+            'payment_method' => ['nullable', Rule::in(['cash', 'gcash', 'bank_transfer'])],
+            'payment_reference' => ['nullable', 'string', 'min:3', 'max:160'],
+            'payment_amount' => ['required', 'numeric', 'min:0.01'],
+            'confirmed_received' => ['required', 'accepted'],
+        ]);
+        // Legacy payment forms without a method still require a reference.
+        // Only the explicit Cash option can use an internally generated receipt.
+        $method = $data['payment_method'] ?? 'manual';
+        $reference = trim((string) ($data['payment_reference'] ?? ''));
+        if ($method !== 'cash' && $reference === '') {
+            throw ValidationException::withMessages([
+                'payment_reference' => 'A real transaction or receipt ID is required for non-cash payments.',
+            ]);
+        }
+        $updated = DB::transaction(function () use ($request, $rental, $data, $method, $reference) {
+            Dress::whereKey($rental->dress_id)->lockForUpdate()->firstOrFail();
+            $locked = Rental::whereKey($rental->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'pending' || $locked->payment_status !== 'unpaid' ||
+                $locked->rental_paid_at || $locked->paymongo_checkout_id) {
+                throw ValidationException::withMessages([
+                    'payment_reference' => 'Only unpaid manual reservation requests can be verified here.',
+                ]);
+            }
+            // Compare integer cent amounts to avoid floating point rounding errors.
+            if ((int) round(((float) $data['payment_amount']) * 100) !==
+                (int) round(((float) $locked->rental_total) * 100)) {
+                throw ValidationException::withMessages([
+                    'payment_amount' => 'Verified amount must equal the full rental fee of ₱'.number_format((float) $locked->rental_total, 2).'.',
+                ]);
+            }
+            $receipt = $reference !== ''
+                ? $reference
+                : 'CASH-'.$locked->reference.'-'.$locked->id;
+            $locked->forceFill([
+                'payment_status' => 'paid',
+                'rental_paid_at' => now(),
+                'status' => 'reserved',
+            ])->save();
+            $this->audit($request, $locked, 'rental_fee_received_offline',
+                'pending / unpaid', 'reserved / paid', $receipt,
+                'Method: '.str_replace('_', ' ', $method).'. Actual rental payment verified by admin; no online charge.');
+            return $locked;
+        }, 3);
+        return $this->syncAndBack($sheets, $updated);
+    }
+
     public function verifyDeposit(Request $request, Rental $rental, GoogleSheetsBookingSync $sheets)
     {
         $data = $request->validate([
-            'deposit_reference' => ['required', 'string', 'min:3', 'max:160'],
+            'deposit_method' => ['nullable', Rule::in(['cash', 'gcash', 'bank_transfer'])],
+            'deposit_reference' => ['nullable', 'string', 'min:3', 'max:160'],
             'confirmed_received' => ['required', 'accepted'],
         ]);
-        $updated = DB::transaction(function () use ($rental, $data, $request) {
+        $depositMethod = $data['deposit_method'] ?? 'manual';
+        $depositReference = trim((string) ($data['deposit_reference'] ?? ''));
+        if ($depositMethod !== 'cash' && $depositReference === '') {
+            throw ValidationException::withMessages([
+                'deposit_reference' => 'A real deposit transaction or receipt ID is required for non-cash payments.',
+            ]);
+        }
+        $updated = DB::transaction(function () use ($rental, $data, $request, $depositMethod, $depositReference) {
             Dress::whereKey($rental->dress_id)->lockForUpdate()->firstOrFail();
             $locked = Rental::whereKey($rental->id)->lockForUpdate()->firstOrFail();
             if ($locked->deposit_status !== 'not_collected' ||
@@ -115,12 +175,16 @@ class RentalController extends Controller
                     'deposit_reference' => 'Only verified paid and reserved bookings with an outstanding deposit can be marked Held.',
                 ]);
             }
+            $receipt = $depositReference !== ''
+                ? $depositReference
+                : 'CASH-DEP-'.$locked->reference.'-'.$locked->id;
             $locked->forceFill([
                 'deposit_status' => 'held',
                 'deposit_received_at' => now(),
-                'deposit_payment_reference' => trim($data['deposit_reference']),
+                'deposit_payment_reference' => $receipt,
             ])->save();
-            $this->audit($request, $locked, 'deposit_received', 'not_collected', 'held', trim($data['deposit_reference']));
+            $this->audit($request, $locked, 'deposit_received', 'not_collected', 'held', $receipt,
+                'Method: '.str_replace('_', ' ', $depositMethod).'. Actual refundable deposit received.');
             return $locked;
         }, 3);
         return $this->syncAndBack($sheets, $updated);
@@ -129,10 +193,18 @@ class RentalController extends Controller
     public function refundDeposit(Request $request, Rental $rental, GoogleSheetsBookingSync $sheets)
     {
         $data = $request->validate([
-            'refund_reference' => ['required', 'string', 'min:3', 'max:160'],
+            'refund_method' => ['nullable', Rule::in(['cash', 'gcash', 'bank_transfer'])],
+            'refund_reference' => ['nullable', 'string', 'min:3', 'max:160'],
             'confirmed_refunded' => ['required', 'accepted'],
         ]);
-        $updated = DB::transaction(function () use ($rental, $data, $request) {
+        $refundMethod = $data['refund_method'] ?? 'manual';
+        $refundReference = trim((string) ($data['refund_reference'] ?? ''));
+        if ($refundMethod !== 'cash' && $refundReference === '') {
+            throw ValidationException::withMessages([
+                'refund_reference' => 'A real refund transaction or receipt ID is required for non-cash refunds.',
+            ]);
+        }
+        $updated = DB::transaction(function () use ($rental, $data, $request, $refundMethod, $refundReference) {
             Dress::whereKey($rental->dress_id)->lockForUpdate()->firstOrFail();
             $locked = Rental::whereKey($rental->id)->lockForUpdate()->firstOrFail();
             if ($locked->status !== 'returned' || $locked->deposit_status !== 'held') {
@@ -140,12 +212,33 @@ class RentalController extends Controller
                     'refund_reference' => 'Deposit can be recorded as fully refunded only after return and inspection.',
                 ]);
             }
+            $inspection = DB::table('borrow_fulfillments')
+                ->where('rental_id', $locked->id)->first();
+            $legacyInspection = !$inspection || !$inspection->returned_at || !$inspection->return_condition;
+            if ($legacyInspection && (
+                $request->user()->borrow_role !== 'owner' ||
+                !$request->boolean('confirmed_legacy_inspection')
+            )) {
+                throw ValidationException::withMessages([
+                    'confirmed_legacy_inspection' => 'A historical return has no inspection record. The owner must personally verify and acknowledge the actual return before refunding.',
+                ]);
+            }
+            if (!$legacyInspection && $inspection->return_condition !== 'ready' &&
+                !$request->boolean('confirmed_condition_reviewed')) {
+                throw ValidationException::withMessages([
+                    'confirmed_condition_reviewed' => 'Review the cleaning/repair condition and explicitly confirm the full refund.',
+                ]);
+            }
+            $receipt = $refundReference !== ''
+                ? $refundReference
+                : 'CASH-REF-'.$locked->reference.'-'.$locked->id;
             $locked->forceFill([
                 'deposit_status' => 'refunded',
                 'deposit_refunded_at' => now(),
-                'deposit_refund_reference' => trim($data['refund_reference']),
+                'deposit_refund_reference' => $receipt,
             ])->save();
-            $this->audit($request, $locked, 'deposit_refunded', 'held', 'refunded', trim($data['refund_reference']));
+            $this->audit($request, $locked, 'deposit_refunded', 'held', 'refunded', $receipt,
+                'Method: '.str_replace('_', ' ', $refundMethod).'. Actual deposit refund returned to customer. Inspection: '.($legacyInspection ? 'legacy return personally verified by owner' : $inspection->return_condition).'.');
             return $locked;
         }, 3);
         return $this->syncAndBack($sheets, $updated);
@@ -159,7 +252,8 @@ class RentalController extends Controller
     private function syncAndBack(GoogleSheetsBookingSync $sheets, Rental $rental)
     {
         $ok = $sheets->sync($rental->refresh()->load('dress'));
-        return redirect()->route('admin.rentals.show', $rental)->with(
+        $target = request()->boolean('from_smart_booking') ? 'admin.rentals.review' : 'admin.rentals.show';
+        return redirect()->route($target, $rental)->with(
             $ok ? 'success' : 'warning',
             $ok ? 'Saved in MySQL and synchronized to Google Sheets.'
                 : 'Saved in MySQL; Google Sheets did not confirm sync. Retry from this page.'

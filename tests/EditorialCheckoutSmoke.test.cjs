@@ -1,0 +1,47 @@
+// Checkout contract: one duration selector, live inventory feedback, no fake payment.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(root, f), 'utf8');
+const view = read('resources/views/storefront/show.blade.php');
+const summary = read('resources/views/storefront/partials/phase6-booking-experience.blade.php');
+const controller = read('app/Http/Controllers/BookingController.php');
+const request = read('app/Http/Requests/StoreBookingRequest.php');
+const availability = read('public/js/tbs-checkout-availability.js');
+const bookingJs = read('public/js/borrow-phase6-booking.js');
+const css = read('public/css/tbs-editorial-checkout.css');
+for (const field of ['dress_id','start_date','return_date','customer_name','phone','delivery_address','fulfillment_method','payment_preference','accept_terms']) {
+  assert.ok(view.includes(`name="${field}"`), `Missing booking field: ${field}`);
+}
+assert.match(view, /route\('booking.store'\)/);
+assert.match(view, /storefront\.partials\.phase6-booking-experience/);
+assert.match(view, /id="tbs-date-availability"/);
+assert.match(view, /data-availability-url/);
+assert.match(view, /tbs-checkout-availability\.js/);
+assert.match(view, /tbs-checkout-summary-column/);
+assert.match(view, /Cash/);
+assert.match(view, /GCash \(manual\)/);
+assert.match(view, /Bank transfer/);
+assert.match(view, /name="fulfillment_method" value="delivery"/);
+assert.match(view, /Courier delivery/);
+assert.doesNotMatch(view, /Studio pickup|value="pickup"/);
+const dispatch = read('app/Http/Controllers/Admin/StudioController.php');
+assert.match(dispatch, /Rule::in\(\['delivery'\]\)/);
+assert.match(request, /'fulfillment_method' => \['nullable', 'in:delivery'\]/);
+assert.doesNotMatch(view, /PayPal|Pay now|payment collected today/i);
+assert.equal((view + summary).match(/id="tbs6-extra-days"/g).length, 1, 'Exactly one rental duration control');
+assert.doesNotMatch(view, /data-tbs-extra=/, 'No duplicate duration buttons');
+assert.match(view, /id="tbs-return-date"[^\n]*name="return_date"/);
+assert.match(bookingJs, /end\.readOnly = true/);
+assert.match(request, /'payment_preference' =>/);
+assert.match(request, /'fulfillment_method' =>/);
+assert.match(controller, /'payment_status' => 'unpaid'/);
+assert.match(bookingJs, /automaticReturnDate/);
+assert.match(bookingJs, /calendar days/);
+assert.match(availability, /data-availability-url|availabilityUrl/);
+assert.match(availability, /stopImmediatePropagation/);
+assert.match(availability, /AbortController/);
+assert.match(css, /@media\(max-width:480px\)/);
+assert.match(css, /:focus-visible/);
+console.log('PASS: single rental-duration checkout, offline payment, and live availability integration');

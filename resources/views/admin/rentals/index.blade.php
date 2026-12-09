@@ -1,4 +1,4 @@
-@extends('layouts.admin')
+@extends('layouts.admin-focus')
 @section('title','Reservations')
 @section('section_label','RESERVATIONS')
 @section('content')

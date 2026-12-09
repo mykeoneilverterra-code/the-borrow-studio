@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\Dress;
 use App\Models\Rental;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -12,29 +13,20 @@ use Tests\TestCase;
 class BookingReservationTest extends TestCase
 {
     use RefreshDatabase;
+
     private Dress $dress;
 
     protected function setUp(): void
     {
         parent::setUp();
-        config()->set('paymongo.test_mode', true);
-        config()->set('paymongo.secret_key', 'sk_test_fake_secret_do_not_use');
-        config()->set('paymongo.webhook_secret', 'test_webhook_secret');
-        config()->set('google_sheets.webhook_url', 'https://script.google.com/macros/s/fake/exec');
-        config()->set('google_sheets.webhook_secret', 'fake');
+        // No PayMongo account or credentials during the offline reservation phase.
+        config()->set('paymongo.test_mode', false);
+        config()->set('paymongo.secret_key', '');
+        config()->set('paymongo.webhook_secret', '');
+        config()->set('google_sheets.webhook_url', '');
+        config()->set('google_sheets.webhook_secret', '');
         Http::preventStrayRequests();
-        Http::fake([
-            'https://api.paymongo.com/*' => Http::response([
-                'data' => [
-                    'id' => 'cs_test_checkout_123',
-                    'attributes' => [
-                        'checkout_url' => 'https://checkout.paymongo.com/cs_test_checkout_123',
-                        'livemode' => false,
-                    ],
-                ],
-            ], 200),
-            'https://script.google.com/*' => Http::response(['success' => true, 'sheet' => 'JANUARY', 'row' => 2], 200),
-        ]);
+
         $category = Category::create(['name' => 'Test Formal', 'slug' => 'test-formal']);
         $this->dress = Dress::create([
             'category_id' => $category->id,
@@ -46,115 +38,187 @@ class BookingReservationTest extends TestCase
 
     private function booking(array $changes = []): array
     {
-        return array_merge([
+        return array_replace([
             'dress_id' => $this->dress->id,
             'customer_name' => 'Test Customer',
             'delivery_address' => 'Sample Test Address',
             'phone' => '09123456789',
-            'gcash_number' => '09123456789',
             'accept_terms' => '1',
             'start_date' => '2030-01-05', 'return_date' => '2030-01-07',
         ], $changes);
     }
 
-    private function paidEvent(string $reference, int $amount = 50000): array
+    private function owner(string $role = 'owner'): User
     {
-        return ['data' => [
-            'id' => 'evt_test_123', 'type' => 'event',
-            'attributes' => [
-                'type' => 'checkout_session.payment.paid',
-                'livemode' => false,
-                'data' => [
-                    'id' => 'cs_test_checkout_123',
-                    'attributes' => [
-                        'reference_number' => $reference,
-                        'payments' => [[
-                            'id' => 'pay_test_123',
-                            'attributes' => ['status' => 'paid', 'amount' => $amount, 'currency' => 'PHP'],
-                        ]],
-                    ],
-                ],
-            ],
-        ]];
+        $user = User::factory()->create();
+        $user->forceFill([
+            'is_admin' => true, 'borrow_role' => $role, 'borrow_active' => true,
+        ])->save();
+        return $user;
     }
 
-    private function signedPost(array $event)
+    private function verifyPayment(Rental $rental, array $changes = []): array
     {
-        $raw = json_encode($event, JSON_UNESCAPED_SLASHES);
-        $timestamp = (string) time();
-        $signature = hash_hmac('sha256', $timestamp.'.'.$raw, 'test_webhook_secret');
-        return $this->call('POST', route('webhooks.paymongo'), [], [], [], [
-            'CONTENT_TYPE' => 'application/json',
-            'HTTP_PAYMONGO_SIGNATURE' => 't='.$timestamp.',te='.$signature.',li=',
-        ], $raw);
+        return array_replace([
+            'payment_reference' => 'RECEIPT-2030-0001',
+            'payment_amount' => (float) $rental->rental_total,
+            'confirmed_received' => '1',
+        ], $changes);
     }
 
-    public function test_unpaid_booking_is_only_a_temporary_hold(): void
+    public function test_booking_without_paymongo_saves_pending_unpaid_request(): void
     {
-        $this->post(route('booking.store'), $this->booking())
-            ->assertRedirect('https://checkout.paymongo.com/cs_test_checkout_123');
+        $response = $this->post(route('booking.store'), $this->booking());
+        $response->assertRedirect();
         $rental = Rental::sole();
-        $this->assertSame('pending_payment', $rental->status);
+        $this->assertSame('pending', $rental->status);
+        $this->assertSame('unpaid', $rental->payment_status);
+        $this->assertNull($rental->paymongo_checkout_id);
+        $this->assertNull($rental->payment_expires_at);
+        $this->assertNull($rental->rental_paid_at);
+        $this->assertSame('500.00', $rental->rental_total);
+        $this->assertSame('1000.00', $rental->security_deposit);
+        // Customer gets an authenticated-by-signature status link, not checkout.
+        $url = $response->headers->get('Location');
+        $this->assertStringContainsString('/booking/payment/', $url);
+        $this->assertStringContainsString('signature=', $url);
+        $this->get($url)->assertOk()->assertSee('Reservation request');
+    }
+
+    public function test_checkout_preferences_are_saved_without_marking_payment_received(): void
+    {
+        $this->post(route('booking.store'), $this->booking([
+            'fulfillment_method' => 'delivery',
+            'payment_preference' => 'cash',
+            'notes' => 'Please confirm the courier delivery schedule.',
+        ]))->assertRedirect();
+
+        $rental = Rental::sole();
+        $this->assertSame('pending', $rental->status);
         $this->assertSame('unpaid', $rental->payment_status);
         $this->assertNull($rental->rental_paid_at);
-        $this->assertSame('cs_test_checkout_123', $rental->paymongo_checkout_id);
+        $this->assertStringContainsString('Preferred handover: Delivery / courier', $rental->notes);
+        $this->assertStringContainsString('Payment preference (unverified): Cash', $rental->notes);
+        $this->assertStringContainsString('Please confirm the courier delivery schedule.', $rental->notes);
     }
 
-    public function test_date_overlap_is_blocked_while_payment_is_pending(): void
+    public function test_studio_pickup_is_not_offered_and_cannot_be_submitted(): void
     {
-        $this->post(route('booking.store'), $this->booking());
+        $this->get(route('dresses.show', $this->dress->slug))
+            ->assertOk()->assertSee('Courier delivery')->assertDontSee('Studio pickup');
         $this->post(route('booking.store'), $this->booking([
-            'start_date' => '2030-01-07', 'return_date' => '2030-01-10',
+            'fulfillment_method' => 'pickup',
+        ]))->assertSessionHasErrors('fulfillment_method');
+        $this->assertDatabaseCount('rentals', 0);
+    }
+
+    public function test_omitting_fulfillment_method_defaults_to_courier(): void
+    {
+        $this->post(route('booking.store'), $this->booking())->assertRedirect();
+        $this->assertStringContainsString('Preferred handover: Delivery / courier', Rental::sole()->notes);
+    }
+
+    public function test_invalid_checkout_preference_is_rejected(): void
+    {
+        $this->post(route('booking.store'), $this->booking([
+            'payment_preference' => 'pay_now_fake_gateway',
+        ]))->assertSessionHasErrors('payment_preference');
+        $this->assertDatabaseCount('rentals', 0);
+    }
+
+    public function test_pending_request_blocks_overlapping_inventory_dates(): void
+    {
+        $this->post(route('booking.store'), $this->booking())->assertRedirect();
+        $this->post(route('booking.store'), $this->booking([
+            'start_date' => '2030-01-07', 'return_date' => '2030-01-09',
         ]))->assertSessionHasErrors('start_date');
-        $this->assertSame(1, Rental::count());
+        $this->assertDatabaseCount('rentals', 1);
     }
 
-    public function test_verified_paid_webhook_reserves_once(): void
-    {
-        $this->post(route('booking.store'), $this->booking());
-        $ref = Rental::sole()->reference;
-        $event = $this->paidEvent($ref);
-        $this->signedPost($event)->assertOk();
-        $this->signedPost($event)->assertOk();
-        $rental = Rental::sole();
-        $this->assertSame('reserved', $rental->status);
-        $this->assertSame('paid', $rental->payment_status);
-        $this->assertSame('not_collected', $rental->deposit_status);
-        $this->assertNotNull($rental->rental_paid_at);
-    }
-
-    public function test_wrong_amount_does_not_confirm_reservation(): void
-    {
-        $this->post(route('booking.store'), $this->booking());
-        $this->signedPost($this->paidEvent(Rental::sole()->reference, 1000))->assertStatus(409);
-        $this->assertSame('pending_payment', Rental::sole()->status);
-    }
-
-    public function test_three_days_cost_500_and_two_extra_days_cost_400_more(): void
+    public function test_extended_rental_price_is_computed_on_server(): void
     {
         $this->post(route('booking.store'), $this->booking([
-            'start_date' => '2030-01-05', 'return_date' => '2030-01-09',
+            'return_date' => '2030-01-09',
         ]))->assertRedirect();
         $rental = Rental::sole();
         $this->assertSame('900.00', $rental->rental_total);
-        $this->assertSame('1000.00', $rental->security_deposit);
-        $this->assertSame('pending_payment', $rental->status);
-        $this->signedPost($this->paidEvent($rental->reference, 50000))->assertStatus(409);
-        $this->assertSame('pending_payment', $rental->fresh()->status);
+        $this->assertSame('pending', $rental->status);
     }
 
-    public function test_customer_must_accept_terms(): void
+    public function test_rental_shorter_than_three_days_is_rejected_by_server(): void
+    {
+        $this->post(route('booking.store'), $this->booking(['return_date' => '2030-01-06']))
+            ->assertSessionHasErrors('return_date');
+        $this->assertDatabaseCount('rentals', 0);
+    }
+
+    public function test_missing_terms_does_not_save_request(): void
     {
         $this->post(route('booking.store'), $this->booking(['accept_terms' => '']))
             ->assertSessionHasErrors('accept_terms');
-        $this->assertSame(0, Rental::count());
+        $this->assertDatabaseCount('rentals', 0);
     }
 
-    public function test_unsigned_webhook_is_rejected(): void
+    public function test_only_owner_or_manager_can_record_actual_full_offline_payment(): void
     {
         $this->post(route('booking.store'), $this->booking());
-        $this->postJson(route('webhooks.paymongo'), $this->paidEvent(Rental::sole()->reference))
-            ->assertUnauthorized();
-        $this->assertSame('pending_payment', Rental::sole()->status);
+        $rental = Rental::sole();
+        $url = route('admin.rentals.payment.verify', $rental);
+        $this->post($url, $this->verifyPayment($rental))->assertRedirect(route('admin.login'));
+        $this->actingAs($this->owner('staff'))
+            ->post($url, $this->verifyPayment($rental))->assertForbidden();
+        $this->actingAs($this->owner('manager'))
+            ->post($url, $this->verifyPayment($rental))->assertRedirect();
+        $rental->refresh();
+        $this->assertSame('reserved', $rental->status);
+        $this->assertSame('paid', $rental->payment_status);
+        $this->assertNotNull($rental->rental_paid_at);
+        $this->assertSame('not_collected', $rental->deposit_status);
+        $this->assertDatabaseHas('borrow_admin_audit_logs', [
+            'rental_id' => $rental->id,
+            'action' => 'rental_fee_received_offline',
+            'external_reference' => 'RECEIPT-2030-0001',
+        ]);
+    }
+
+    public function test_wrong_amount_or_unverified_checkbox_does_not_mark_paid(): void
+    {
+        $this->post(route('booking.store'), $this->booking());
+        $rental = Rental::sole();
+        $url = route('admin.rentals.payment.verify', $rental);
+        $this->actingAs($this->owner());
+        $this->post($url, $this->verifyPayment($rental, ['payment_amount' => 100]))
+            ->assertSessionHasErrors('payment_amount');
+        $this->post($url, $this->verifyPayment($rental, ['confirmed_received' => '']))
+            ->assertSessionHasErrors('confirmed_received');
+        $this->assertSame('unpaid', $rental->fresh()->payment_status);
+    }
+
+    public function test_cannot_verify_same_payment_twice(): void
+    {
+        $this->post(route('booking.store'), $this->booking());
+        $rental = Rental::sole();
+        $url = route('admin.rentals.payment.verify', $rental);
+        $this->actingAs($this->owner());
+        $this->post($url, $this->verifyPayment($rental))->assertRedirect();
+        $this->post($url, $this->verifyPayment($rental))->assertSessionHasErrors('payment_reference');
+        $this->assertDatabaseCount('borrow_admin_audit_logs', 1);
+    }
+
+    public function test_legacy_paymongo_checkout_cannot_be_marked_paid_with_manual_action(): void
+    {
+        $this->post(route('booking.store'), $this->booking());
+        $rental = Rental::sole();
+        $rental->forceFill(['status' => 'pending_payment', 'paymongo_checkout_id' => 'legacy-session'])->save();
+        $this->actingAs($this->owner())->post(route('admin.rentals.payment.verify', $rental),
+            $this->verifyPayment($rental))->assertSessionHasErrors('payment_reference');
+        $this->assertSame('unpaid', $rental->fresh()->payment_status);
+    }
+
+    public function test_unsigned_webhook_does_not_confirm_offline_booking(): void
+    {
+        $this->post(route('booking.store'), $this->booking());
+        $this->postJson(route('webhooks.paymongo'), ['data' => ['type' => 'event']])->assertUnauthorized();
+        $this->assertSame('pending', Rental::sole()->status);
     }
 }

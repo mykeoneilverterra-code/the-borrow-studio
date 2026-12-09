@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreStaffRequest;
+use App\Http\Requests\UpdateStaffRequest;
+use Illuminate\Support\Facades\Gate;
 use App\Models\Dress;
 use App\Models\Rental;
 use App\Models\User;
@@ -72,7 +75,7 @@ class StudioController extends Controller
             }
             if ($r->status === 'pending_payment') return ['label' => 'Checkout hold', 'class' => 'checkout'];
             if ($r->status === 'payment_review') return ['label' => 'Payment review', 'class' => 'needs-review'];
-            if ($r->status === 'pending') return ['label' => 'Legacy pending — review', 'class' => 'needs-review'];
+            if ($r->status === 'pending') return ['label' => 'Reservation request · awaiting payment', 'class' => 'needs-review'];
             if (in_array($r->status, ['reserved','confirmed'], true)) {
                 return $r->payment_status === 'paid' && $r->rental_paid_at
                     ? ['label' => ucfirst($r->status).' · paid', 'class' => 'reserved']
@@ -108,7 +111,7 @@ class StudioController extends Controller
     }
     public function deliveries()
     {
-        $rentals=Rental::with('dress')->whereIn('status',
+        $rentals=Rental::with(['dress', 'dressUnit'])->whereIn('status',
             ['reserved','confirmed','picked_up','ongoing','late','returned'])
             ->orderBy('start_date')->paginate(20);
         $fulfillments=DB::table('borrow_fulfillments')->whereIn('rental_id',$rentals->pluck('id'))
@@ -119,7 +122,7 @@ class StudioController extends Controller
     {
         $this->manager($request);
         $data=$request->validate([
-            'method'=>['required',Rule::in(['pickup','delivery'])],
+            'method'=>['required',Rule::in(['delivery'])],
             'courier'=>['nullable','string','max:120'], 'tracking_number'=>['nullable','string','max:120'],
             'confirm_release'=>['accepted','required'],
         ]);
@@ -130,6 +133,38 @@ class StudioController extends Controller
                 $locked->payment_status!=='paid' || !$locked->rental_paid_at ||
                 $locked->deposit_status!=='held' || !$locked->deposit_received_at) {
                 throw ValidationException::withMessages(['release'=>'Release requires a confirmed paid rental and collected refundable deposit.']);
+            }
+            if (!$locked->dress_unit_id && DB::table('borrow_dress_units')
+                ->where('dress_id', $locked->dress_id)->exists()) {
+                throw ValidationException::withMessages([
+                    'release' => 'Assign a ready physical dress unit in Smart Bookings before releasing this rental.',
+                ]);
+            }
+            if ($locked->dress_unit_id) {
+                $unit = DB::table('borrow_dress_units')->where('id', $locked->dress_unit_id)->first();
+                if (!$unit || (int) $unit->dress_id !== (int) $locked->dress_id ||
+                    !$unit->is_active || $unit->condition !== 'ready') {
+                    throw ValidationException::withMessages(['release' => 'Assigned dress unit does not match this dress or is not ready. Inspect it in Physical Inventory before dispatch.']);
+                }
+                // Never release a garment already promised for overlapping dates,
+                // or a unit still physically out after an overdue return.
+                $overlap = Rental::query()->where('dress_id', $locked->dress_id)
+                    ->whereKeyNot($locked->id)->whereIn('status', Rental::BLOCKING_STATUSES)
+                    ->where(function ($units) use ($locked) {
+                        $units->whereNull('dress_unit_id')->orWhere('dress_unit_id', $locked->dress_unit_id);
+                    })
+                    ->where(function ($query) use ($locked) {
+                        $query->where(function ($dates) use ($locked) {
+                            $dates->whereDate('start_date', '<=', $locked->return_date->toDateString())
+                                ->whereDate('return_date', '>=', $locked->start_date->toDateString());
+                        })->orWhere(function ($out) use ($locked) {
+                            $out->whereIn('status', ['picked_up', 'ongoing', 'late'])
+                                ->whereDate('start_date', '<=', $locked->return_date->toDateString());
+                        });
+                    })->exists();
+                if ($overlap) {
+                    throw ValidationException::withMessages(['release' => 'Physical unit conflicts with another booking or is still out. Resolve the inventory conflict first.']);
+                }
             }
             if(DB::table('borrow_fulfillments')->where('rental_id',$locked->id)->whereNotNull('dispatched_at')->exists()) {
                 throw ValidationException::withMessages(['release'=>'This rental has already been dispatched.']);
@@ -160,7 +195,7 @@ class StudioController extends Controller
             $locked->status='ongoing';$locked->save();
             $this->log($request,'dress_delivered',$locked,'picked_up','ongoing');
         },3);
-        return $this->sync($sheets,$rental,'Delivery / pickup marked complete.');
+        return $this->sync($sheets,$rental,'Courier delivery recorded.');
     }
     public function receiveReturn(Request $request, Rental $rental, GoogleSheetsBookingSync $sheets)
     {
@@ -180,6 +215,14 @@ class StudioController extends Controller
                 'returned_at'=>now(), 'return_condition'=>$data['return_condition'],
                 'return_notes'=>$data['return_notes']??null,'updated_at'=>now(),
             ]);
+            if ($locked->dress_unit_id) {
+                // Inspection is the source of truth for physical stock condition.
+                // A unit requiring cleaning or repair cannot be booked or dispatched
+                // until a manager marks it Ready again.
+                DB::table('borrow_dress_units')->where('id', $locked->dress_unit_id)->update([
+                    'condition' => $data['return_condition'], 'updated_at' => now(),
+                ]);
+            }
             $previous=$locked->status;$locked->status='returned';$locked->save();
             $this->log($request,'dress_returned',$locked,$previous,'returned',null,$data['return_condition']);
         },3);
@@ -191,7 +234,15 @@ class StudioController extends Controller
         $units=DB::table('borrow_dress_units as u')->join('dresses as d','d.id','=','u.dress_id')
             ->select('u.*','d.name as dress_name','d.size as size','d.color as color')
             ->orderBy('u.unit_code')->paginate(30);
-        return view('admin.studio.units',compact('dresses','units'));
+        $commitments=Rental::whereNotNull('dress_unit_id')
+            ->whereIn('status', Rental::BLOCKING_STATUSES)
+            ->where(function ($query) {
+                $query->whereDate('return_date', '>=', now('Asia/Manila')->toDateString())
+                    ->orWhereIn('status', ['picked_up', 'ongoing', 'late']);
+            })
+            ->select('dress_unit_id')->selectRaw('COUNT(*) AS total')
+            ->groupBy('dress_unit_id')->pluck('total','dress_unit_id');
+        return view('admin.studio.units',compact('dresses','units','commitments'));
     }
     public function storeUnit(Request $request)
     {
@@ -203,12 +254,15 @@ class StudioController extends Controller
             'notes'=>['nullable','string','max:1000'],
         ]);
         DB::transaction(function()use($request,$data){
+            // Same lock ordering as booking checkout prevents switching between
+            // legacy single-capacity and unit-managed capacity mid-booking.
+            Dress::whereKey($data['dress_id'])->lockForUpdate()->firstOrFail();
             $id=DB::table('borrow_dress_units')->insertGetId([
                 ...$data,'is_active'=>true,'created_at'=>now(),'updated_at'=>now(),
             ]);
             $this->log($request,'physical_unit_created',null,null,$data['condition'],$data['unit_code'],'Unit ID '.$id);
         });
-        return back()->with('success','Physical dress unit registered. Existing checkout capacity rules are unchanged.');
+        return back()->with('success','Physical dress unit registered. Ready active units now contribute to date-based availability; unassigned historical holds still block the variant.');
     }
     public function updateUnit(Request $request, int $unit)
     {
@@ -219,11 +273,25 @@ class StudioController extends Controller
             'is_active'=>['required','boolean'],
         ]);
         DB::transaction(function()use($request,$unit,$data){
-            $old=DB::table('borrow_dress_units')->where('id',$unit)->lockForUpdate()->first();
-            if(!$old) abort(404);
+            $record = DB::table('borrow_dress_units')->where('id', $unit)->first();
+            if (!$record) abort(404);
+            Dress::whereKey($record->dress_id)->lockForUpdate()->firstOrFail();
+            $old = DB::table('borrow_dress_units')->where('id', $unit)->lockForUpdate()->first();
+            if (!$old) abort(404);
+            if (($data['condition'] !== 'ready' || !(bool) $data['is_active']) &&
+                Rental::where('dress_unit_id', $unit)
+                    ->whereIn('status', Rental::BLOCKING_STATUSES)
+                    ->where(function ($query) {
+                        $query->whereDate('return_date', '>=', now('Asia/Manila')->toDateString())
+                            ->orWhereIn('status', ['picked_up', 'ongoing', 'late']);
+                    })->exists()) {
+                throw ValidationException::withMessages([
+                    'condition' => 'This unit has active or future rental holds. Resolve or reassign those bookings before deactivating or marking it unavailable.',
+                ]);
+            }
             DB::table('borrow_dress_units')->where('id',$unit)->update([...$data,'updated_at'=>now()]);
             $this->log($request,'physical_unit_updated',null,$old->condition,$data['condition'],$old->unit_code);
-        });
+        }, 3);
         return back()->with('success','Physical unit updated.');
     }
     public function customers(Request $request)
@@ -276,6 +344,9 @@ class StudioController extends Controller
         $expiredCheckoutReview = Rental::with('dress')->where('status','pending_payment')
             ->where('payment_expires_at','<=',now())
             ->latest()->limit(30)->get();
+        $offlinePending = Rental::with('dress')->where('status','pending')
+            ->whereNull('paymongo_checkout_id')->latest()->limit(30)->get();
+        $pendingExtensions = DB::table('borrow_rental_extensions')->where('status', 'pending')->count();
         $legacyPending = Rental::with('dress')->where('status','pending')
             ->latest()->limit(30)->get();
         $latestSync = DB::table('borrow_sync_attempts')
@@ -286,7 +357,7 @@ class StudioController extends Controller
             ->limit(10)->select('attempts.*')->get();
         return view('admin.studio.notifications',compact(
             'returnToday','readyToShip','upcoming','late','depositDue',
-            'unverifiedReserved','paymentReview','expiredCheckoutReview','legacyPending','syncErrors'));
+            'unverifiedReserved','paymentReview','expiredCheckoutReview','legacyPending','offlinePending','pendingExtensions','syncErrors'));
     }
     public function reports(Request $request)
     {
@@ -308,11 +379,20 @@ class StudioController extends Controller
         ];
         return view('admin.studio.reports',compact('year','monthly','yearRevenue','counts'));
     }
-    public function settings()
+    public function settings(GoogleSheetsBookingSync $sheets)
     {
         $settings=DB::table('borrow_studio_settings')->pluck('value','key');
         $policy=config('borrow_terms',[]);
-        return view('admin.studio.settings',compact('settings','policy'));
+        $sheetsConfigured = $sheets->configured();
+        return view('admin.studio.settings',compact('settings','policy','sheetsConfigured'));
+    }
+
+    public function checkSheets(Request $request, GoogleSheetsBookingSync $sheets)
+    {
+        $this->manager($request);
+        $result = $sheets->probe();
+        $result['checked_at'] = now('Asia/Manila')->format('Y-m-d H:i:s');
+        return redirect()->route('admin.studio.settings')->with('sheets_probe', $result);
     }
     public function saveSettings(Request $request)
     {
@@ -337,14 +417,11 @@ class StudioController extends Controller
         $staff=User::where('is_admin',true)->orderBy('name')->get();
         return view('admin.studio.staff',compact('staff'));
     }
-    public function createStaff(Request $request)
+    public function createStaff(StoreStaffRequest $request)
     {
         $this->owner($request);
-        $data=$request->validate([
-            'name'=>['required','string','max:120'],'email'=>['required','email','max:255','unique:users,email'],
-            'password'=>['required','string','min:12','confirmed'],
-            'role'=>['required',Rule::in(['manager','staff'])],
-        ]);
+        Gate::authorize('manage-staff');
+        $data=$request->validated();
         DB::transaction(function()use($request,$data){
             $user=new User();
             $user->forceFill(['name'=>$data['name'],'email'=>$data['email'],
@@ -354,11 +431,11 @@ class StudioController extends Controller
         });
         return back()->with('success','Staff account created. Share the password privately, not through public chat.');
     }
-    public function updateStaff(Request $request, User $user)
+    public function updateStaff(UpdateStaffRequest $request, User $user)
     {
         $this->owner($request);
-        $data=$request->validate(['role'=>['required',Rule::in(['manager','staff'])],
-            'active'=>['required','boolean']]);
+        Gate::authorize('manage-staff');
+        $data=$request->validated();
         if($user->id === $request->user()->id || $user->borrow_role === 'owner'){
             throw ValidationException::withMessages(['role'=>'Owner accounts cannot be changed here.']);
         }

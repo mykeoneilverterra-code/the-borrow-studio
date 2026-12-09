@@ -1,10 +1,13 @@
-@extends('layouts.admin')
+@extends('layouts.admin-focus')
 @section('title','Notifications')
 @section('section_label','NOTIFICATIONS')
 @section('content')
+<link rel="stylesheet" href="{{ asset('css/the-borrow-phase6-complete.css') }}?v=1">
 <div class="studio-heading"><div><p class="eyebrow">STUDIO ACTION CENTER</p><h1>Booking reminders</h1>
     <p>Operational alerts from Laravel. No automatic messages are sent to customers.</p></div></div>
+<section class="studio-panel studio-margin"><div class="panel-head"><h2>Extension requests to review</h2><span class="studio-count">{{ $pendingExtensions }}</span></div><p>Requests do not reserve additional dates; check conflicts and actual payment before approval.</p><a class="studio-compact-link" href="{{ route('admin.studio.extensions') }}">Review rental extensions ↗</a></section>
 @foreach([
+    ['New offline reservation requests', $offlinePending, 'Contact customer to arrange payment; mark Paid only after independently verifying receipt.'],
     ['For return TODAY', $returnToday, 'Confirm dress arrived and inspect its condition.'],
     ['Ready to ship / release', $readyToShip, 'Paid rental plus collected deposit; confirm physical handover.'],
     ['Late returns', $late, 'Contact renters about overdue dresses.'],

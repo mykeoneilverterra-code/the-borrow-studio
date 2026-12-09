@@ -5,8 +5,8 @@
   <div class="bs-rental-hero-copy">
     <span class="bs-kicker">THE BORROW STUDIO / DRESS RENTALS</span>
     <h1 id="rental-hero-title">The Borrow<br><em>Studio.</em></h1>
-    <p>Every unforgettable occasion deserves a beautiful dress. Find yours, reserve your dates, and let the moment be yours.</p>
-    <a class="bs-rental-hero-cta" href="#collection">EXPLORE THE COLLECTION <span aria-hidden="true">↗</span></a>
+    <p>Every unforgettable occasion deserves a beautiful dress. Browse the collection, request your dates, and arrange courier delivery without paying online.</p>
+    <a class="bs-rental-hero-cta" href="{{ route('collection.index') }}">EXPLORE THE COLLECTION <span aria-hidden="true">↗</span></a>
     <div class="bs-rental-hero-hint"><span>01 / CURATED OCCASIONWEAR</span><span>RENT. WEAR. RETURN.</span></div>
   </div>
 
@@ -35,11 +35,11 @@
   </div>
 </section>
 
-<section class="bs-intro bs-container" aria-labelledby="bs-intro-heading">
-  <div class="bs-intro-side"><span class="bs-kicker">01 — THE STUDIO</span></div>
+<section class="bs-intro bs-container" id="about" aria-labelledby="bs-intro-heading">
+  <div class="bs-intro-side"><span class="bs-kicker">01 — ABOUT US</span></div>
   <div class="bs-intro-content">
     <h2 id="bs-intro-heading">For every occasion<br>worth <em>remembering.</em></h2>
-    <p>Celebrate beautifully without the commitment of owning a dress you'll only wear once. Discover styles from our actual collection, choose a size, and request your rental dates.</p>
+    <p>Celebrate beautifully without the commitment of owning a dress you'll only wear once. Browse our online collection and request your rental dates. We arrange delivery and returns by courier only—there is no walk-in studio or customer pickup.</p>
   </div>
 </section>
 
@@ -66,12 +66,12 @@
           </a>
           <div class="bs-product-details">
             <div>
-              <span class="bs-product-category">{{ strtoupper($dress->category->name) }} · SIZE {{ strtoupper($dress->size) }}</span>
+              <span class="bs-product-category">{{ strtoupper($dress->categories->pluck('name')->join(' · ') ?: $dress->category->name) }} · SIZE {{ strtoupper($dress->size) }}</span>
               <h3><a href="{{ route('dresses.show', $dress->slug) }}">{{ $dress->name }}</a></h3>
             </div>
             <div class="bs-product-price">
               @if((float) $dress->rental_price > 0)
-                ₱{{ number_format((float)$dress->rental_price, 0) }}<small>/ DAY</small>
+                ₱{{ number_format((float)$dress->rental_price, 0) }}<small>/ 3 DAYS</small>
               @else
                 <span class="bs-ask-price">PRICE ON REQUEST</span>
               @endif
@@ -104,8 +104,8 @@
   </div>
   <div class="bs-process-grid">
     <article><span class="bs-process-number">01</span><h3>Choose your dress</h3><p>Browse the collection and find the style and size that fit your occasion.</p></article>
-    <article><span class="bs-process-number">02</span><h3>Request your dates</h3><p>Send your preferred pickup and return dates for studio confirmation.</p></article>
-    <article><span class="bs-process-number">03</span><h3>Wear & return</h3><p>Enjoy your special moment, then return your dress as agreed.</p></article>
+    <article><span class="bs-process-number">02</span><h3>Request your dates</h3><p>Choose your requested courier delivery date; your standard 3-day return date is calculated automatically. Track your request using the booking reference.</p></article>
+    <article><span class="bs-process-number">03</span><h3>Wear &amp; return</h3><p>Our team confirms availability and payment offline. Wear your dress, then coordinate the return courier. The refundable deposit is collected before dispatch.</p></article>
   </div>
 </section>
 

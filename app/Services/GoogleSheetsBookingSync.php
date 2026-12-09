@@ -9,17 +9,68 @@ use Throwable;
 
 class GoogleSheetsBookingSync
 {
+    public function configured(): bool
+    {
+        $url = trim((string) config('google_sheets.webhook_url', ''));
+        $secret = (string) config('google_sheets.webhook_secret', '');
+        $parts = parse_url($url);
+
+        return is_array($parts)
+            && ($parts['scheme'] ?? '') === 'https'
+            && ($parts['host'] ?? '') === 'script.google.com'
+            && ! isset($parts['user']) && ! isset($parts['pass'])
+            && ! isset($parts['port']) && ! isset($parts['query']) && ! isset($parts['fragment'])
+            && preg_match('~^/macros/s/[A-Za-z0-9_-]+/exec$~D', $parts['path'] ?? '') === 1
+            && trim($secret) !== '' && $secret !== 'your-private-secret';
+    }
+
+    // A separate read-only request. Never sends customer details or writes a booking.
+    public function probe(): array
+    {
+        if (! $this->configured()) {
+            return ['success' => false, 'status' => 'not_configured'];
+        }
+
+        try {
+            $response = Http::asJson()->acceptJson()
+                ->withOptions(['allow_redirects' => ['protocols' => ['https'], 'max' => 5]])
+                ->connectTimeout(5)->timeout(15)
+                ->post(trim((string) config('google_sheets.webhook_url')), [
+                    'action' => 'health',
+                    'secret' => (string) config('google_sheets.webhook_secret'),
+                ]);
+
+            if ($response->successful() && $response->json('success') === true
+                && $response->json('action') === 'health'
+                && is_int($response->json('monthly_tabs'))
+                && $response->json('monthly_tabs') >= 0
+                && is_int($response->json('base_year'))
+                && $response->json('base_year') >= 2000
+                && $response->json('base_year') <= 2100) {
+                return [
+                    'success' => true,
+                    'status' => 'connected',
+                    'http_status' => $response->status(),
+                    'monthly_tabs' => $response->json('monthly_tabs'),
+                    'base_year' => $response->json('base_year'),
+                ];
+            }
+
+            $status = $response->json('error') === 'Unauthorized'
+                ? 'unauthorized' : ($response->failed() ? 'http_error' : 'unconfirmed_response');
+            return ['success' => false, 'status' => $status, 'http_status' => $response->status()];
+        } catch (Throwable $e) {
+            Log::warning('Google Sheets health check failed.', ['exception_type' => get_class($e)]);
+            return ['success' => false, 'status' => 'network_error'];
+        }
+    }
+
     public function sync(Rental $rental): bool
     {
         $url = trim((string) config('google_sheets.webhook_url', ''));
         $secret = (string) config('google_sheets.webhook_secret', '');
 
-        $validUrl = parse_url($url, PHP_URL_SCHEME) === 'https'
-            && parse_url($url, PHP_URL_HOST) === 'script.google.com'
-            && str_starts_with((string) parse_url($url, PHP_URL_PATH), '/macros/s/')
-            && str_ends_with((string) parse_url($url, PHP_URL_PATH), '/exec');
-
-        if (! $validUrl || $secret === '' || $secret === 'your-private-secret') {
+        if (! $this->configured()) {
             Log::warning('Google Sheets booking sync: configuration is missing or invalid.', [
                 'booking_reference' => $rental->reference,
             ]);

@@ -19,7 +19,8 @@
         <label class="field">PASSWORD<input type="password" name="password" required autocomplete="current-password" placeholder="Your secure password"></label>
         <button type="submit" class="button-primary full">ENTER YOUR STUDIO <span aria-hidden="true">↗</span></button>
       </form>
-      <p class="login-footnote">Private staff access only. Accounts are created securely from the Laravel terminal; public registration is disabled.</p>
+      <a class="login-home" href="{{ route('admin.password.request') }}">FORGOT PASSWORD?</a>
+      <p class="login-footnote">Private staff access only. Accounts are created by the studio owner; public registration is disabled.</p>
       <a class="login-home" href="{{ route('home') }}">← RETURN TO THE COLLECTION</a>
     </div>
   </main>

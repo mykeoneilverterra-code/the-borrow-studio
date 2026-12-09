@@ -76,7 +76,7 @@ class DashboardController extends Controller
         $schedule = $pickupSchedule->map(fn (Rental $r) => [
             'date' => $r->start_date,
             'kind' => ($r->deposit_status === 'held' && $r->deposit_received_at)
-                ? 'Ready for pickup / shipping' : 'Pickup / shipping · deposit needed',
+                ? 'Ready for courier dispatch' : 'Courier dispatch · deposit needed',
             'rental' => $r,
         ])->concat($returnSchedule->map(fn (Rental $r) => [
             'date' => $r->return_date,

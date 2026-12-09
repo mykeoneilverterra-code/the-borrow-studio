@@ -1,113 +1,74 @@
-# The Borrow Studio — Phase 2: Secure Admin Login & Dashboard
+# The Borrow Studio
 
-**Purpose:** Add a protected Laravel administrator portal to the current `the-borrow` project (brand: The Borrow Studio) without changing the public luxury storefront, checkout flow, Google Sheets `Code.gs`, or 19 dress image files.
+A Laravel dress rental management system for WEBDEV3. Customers browse and reserve as guests; studio personnel use a protected administrative workspace. MySQL is the operational source of truth; Google Sheets is an optional synchronization destination.
 
-This package was built against the actual previously supplied `the-borrow-studio-paymongo-terms-and-deposit.zip` structure. It expects Laravel 13.x, `User`, `Dress`, `Rental`, `GoogleSheetsBookingSync`, existing PayMongo and spreadsheet integrations. If those files are missing or your project has been customized, **back up and compare before installing**.
+## Features
 
-## What's included
+- Guest collection, occasion/size/color filters, availability, reservations and booking tracking.
+- Courier delivery and return; offline payment and deposit recording by authorized staff.
+- Owner, Manager and Staff accounts; owner-controlled staff creation, login/logout and password recovery.
+- Dress and category management, multiple occasion assignments through `category_dress`, validation, policies and middleware.
+- Google Apps Script webhook via Laravel HTTP Client; read-only API connection diagnostics.
+- Gmail SMTP optional for actual password recovery mail.
 
-- **`/admin/login`** with CSRF, 5-attempt/minute login throttling, session regeneration, logout, and restricted admin access.
-- Interactive CLI-only admin creation (`php artisan borrow:create-admin`); no public registration and no embedded password.
-- **`/admin`** dashboard with counts from your real database (dresses, pending checkout, reserved dresses, active rentals, outstanding deposits).
-- **`/admin/rentals`** search/filter bookings and **`/admin/rentals/{id}`** manage each reservation.
-- Staff may update allowed booking statuses, record **actually received** security deposits, and record **actually refunded** security deposits. Each action creates an audit trail in MySQL.
-- **Google Sheets Retry Sync** reuses `App\Services\GoogleSheetsBookingSync`, including P (rental payment) and Q (deposit status). No new `Code.gs` required if you installed the previous PayMongo-compatible script.
-- Existing `/admin/dresses` inventory CRUD remains available, now behind authenticated admin middleware.
-- New self-contained cream/beige/brown admin CSS in `public/css/the-borrow-admin.css`, isolated from public storefront styling.
+## Rental policy
 
-## Before installation — must do
+PHP 500 for three calendar days, PHP 200 per extra day, PHP 1,000 refundable deposit; maximum 14 days under the current configuration. Payment recording does not transfer funds. Do not record fictitious payments or refunds in business data.
 
-1. Back up your **full `the-borrow` project and MySQL database**. Make sure `php artisan migrate:status` works.
-2. Use the latest prior PayMongo + rental terms upgrade; this add-on does **not** replace your BookingController, PayMongoWebhookController, `Rental` model, existing GoogleSheetsBookingSync, or `Code.gs`.
-3. If PayMongo registration is still paused, keep checkout disabled for real customers and do **not** manually mark rentals Paid. The admin dashboard can still be created and tested with existing bookings.
-4. Make sure `APP_DEBUG=false` if the site is reachable by anybody else. Use HTTPS before hosting publicly. Do not expose the admin portal on a public testing tunnel without proper protections.
+## Requirements
 
-## Installation (macOS + VS Code)
+PHP 8.3+ with Composer and the extensions required by `composer.lock` (including PDO SQLite for tests and PDO MySQL for MySQL); Node.js 20.19+ in the 20.x series or 22.12+; npm; Git. Laravel 13, Blade, Vite, Tailwind CSS. Use a separate database for evaluation.
 
-Open terminal inside your Laravel project folder `the-borrow`:
+## Fresh local installation
 
-```bash
-# Create backups of the existing project and database first.
-# The ZIP is downloaded into ~/Downloads:
-unzip -o "$HOME/Downloads/the-borrow-studio-phase2-admin.zip" -d .
+Clone the repository from GitHub (use the actual repository URL), enter its directory, and run the following **only in a new clone with a new database**:
 
-# Safely remove ONLY the old LocalOnly admin block in routes/web.php
-# and register the new protected routes. A dated backup is created.
-php tools/install_borrow_phase2_routes.php
-
-php artisan optimize:clear
-php artisan migrate
-php artisan route:list --path=admin -v
-
-# Interactive; password is hidden and NEVER passed as a command argument.
+```sh
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+npm ci
+npm run build
+php artisan migrate --seed
+php artisan storage:link
 php artisan borrow:create-admin
-
 php artisan serve
 ```
 
-Go to `http://127.0.0.1:8000/admin/login` and sign in. Your dashboard is `/admin`.
+The default example uses SQLite, log mail and disabled external credentials. For MySQL, create a new empty demo database first, then set `DB_CONNECTION=mysql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` in the new `.env` before migrating. Do not run these initialization commands against an existing business installation. The administrator command prompts for name, email and a strong password (at least 12 characters, mixed case, numbers and symbols); the first owner is created interactively. No shared default password is supplied. Use your own demo account. If the storage link already exists, inspect it rather than replacing it blindly.
 
-**No `migrate:fresh`, no seeding reset, and no overwriting `.env`.** Your public storefront and PayMongo webhook routes remain in `routes/web.php`.
+## Access
 
-### If the route installer stops safely
+- Storefront: `http://127.0.0.1:8000/`
+- Collection: `/collection`
+- Booking tracking: `/booking/track`
+- Staff login: `/admin/login`
+- Admin dashboard: `/admin`
+- Dress inventory: `/admin/dresses`
+- Categories: `/admin/categories`
+- Studio settings: `/admin/studio/settings`
 
-The installer only automatically edits `routes/web.php` if it finds the exact old local-only admin route group from our prior PayMongo upgrade:
+## Optional integrations
 
-```php
-Route::middleware(LocalOnly::class)->prefix('admin')->name('admin.')->group(function () {
-    Route::resource('dresses', AdminDressController::class)->except('show');
-    Route::get('rentals', [AdminRentalController::class, 'index'])->name('rentals.index');
-    Route::patch('rentals/{rental}', [AdminRentalController::class, 'update'])->name('rentals.update');
-});
+For Google Sheets, use a separate test spreadsheet, deploy the matching Apps Script from `google-apps-script/` (choose one version, not both), configure its `WEBHOOK_SECRET` script property and set `GOOGLE_SHEETS_WEBHOOK_URL` and `GOOGLE_SHEETS_WEBHOOK_SECRET` in local `.env`. Redeploy a new version after editing. Run `php artisan optimize:clear` then `php artisan borrow:sheets-check`. This verifies metadata access, not booking writes. Never expose credentials or customer data. For Gmail SMTP, configure the mail host, port, scheme, username, app password and sender locally; default log mail is sufficient for local reset testing. Reset URLs use `APP_URL`; set an HTTPS domain for a deployed site. Keep PayMongo test mode disabled for the current offline-payment workflow.
+
+## Testing
+
+Use a separate fresh clone without real credentials, a disposable database, and no production storage links. Review `phpunit.xml` and any `.env.testing` overrides before running tests. On macOS/Linux:
+
+```sh
+APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= MAIL_MAILER=array CACHE_STORE=array SESSION_DRIVER=array QUEUE_CONNECTION=sync GOOGLE_SHEETS_WEBHOOK_URL= GOOGLE_SHEETS_WEBHOOK_SECRET= PAYMONGO_TEST_MODE=false PAYMONGO_SECRET_KEY= PAYMONGO_WEBHOOK_SECRET= php artisan test
+npm run build
+php artisan view:cache
 ```
 
-If your routes have changed, do **not** leave the old group active. Manually delete the entire old block and add exactly this **once** to the bottom of your `routes/web.php`:
+Run the JavaScript smoke tests under `tests/` with Node.js. The local Phase 5 QA run on December 9, 2026 reported 125 tests and 737 assertions, six JavaScript smoke tests, successful Vite build and Blade compilation. Live Google Sheets metadata and SMTP delivery were verified separately. A fresh GitHub clone and live booking synchronization still require separate verification; these results do not constitute a security certification.
 
-```php
-require __DIR__.'/admin.php';
-```
+## Security and data handling
 
-Do not remove or protect `/webhooks/paymongo`; PayMongo still needs to send signed POST requests there.
+Never commit `.env`, actual API credentials, database dumps, private customer records, reset tokens or runtime uploads. Keep `APP_DEBUG=false` and use HTTPS for production. Review tracked and historical content before publishing. Keep original licensed/authorized catalog assets needed for seeding; do not publish private customer images. The project is intended for academic evaluation; repository access and asset permissions should be confirmed by the owner.
 
-## Important admin operation rules
+## Project documentation
 
-- **Payment status is read-only** in the admin UI. The only supported way to change a PayMongo checkout into `paid` is a verified signed PayMongo webhook.
-- A `pending_payment` or `payment_review` booking cannot be manually changed to `reserved`.
-- To mark a dress `picked_up`, it must have an authenticated PayMongo rental payment plus a recorded verified deposit (`held`, with deposit receipt timestamp).
-- To record deposit receipt: money must have arrived in the studio's actual account; enter its independent transaction/receipt reference and tick the confirmation box.
-- To record refund: dress must have been marked returned and inspected, and the deposit must be held. The admin page only **records a real refund**; it does not automatically transfer money.
-- Cancelling a fully paid booking does not automatically issue a refund; follow the current policy and applicable law.
-- Existing old bookings may not have `rental_paid_at`, so the app deliberately blocks handover until payment history has been properly reconciled. Never fabricate payment timestamps.
-- Each booking status / deposit change writes a financial audit record (admin ID, booking reference, before/after, timestamp and transaction reference).
-- Sync actions update existing Google Sheets rows by booking reference. If the sync fails, MySQL remains the source of truth; retry within the admin page.
-
-## Manual checks
-
-1. Open `/admin` logged out → should redirect to `/admin/login`.
-2. Enter a wrong password → login rejected.
-3. Log in as the new admin → see dashboard counts from database.
-4. Visit `/admin/rentals` and open an existing reference. Payment status should be read-only.
-5. Check you cannot mark an unpaid rental `picked_up` or `reserved` through admin.
-6. Retry Sheets sync on an existing booking → the spreadsheet should update the same reference, not create a new row.
-7. Check dress inventory `/admin/dresses`, then log out; re-opening `/admin` should require login.
-
-### Automated tests — TEST DATABASE ONLY
-
-Before running `RefreshDatabase` feature tests, use **a separate dedicated SQLite/testing database**, not the MySQL database holding your actual business bookings:
-
-```bash
-php artisan test --filter=BorrowAdminAccessTest
-```
-
-## Troubleshooting
-
-- `Command "borrow:create-admin" is not defined`: run `php artisan optimize:clear`, confirm file `app/Console/Commands/CreateBorrowAdmin.php` exists.
-- `Route [admin.login] not defined`: the installer has not patched `routes/web.php` or you did not `php artisan optimize:clear`.
-- Database column `is_admin` not found: run `php artisan migrate`.
-- Google Sheets sync fails: verify previous existing `GOOGLE_SHEETS_WEBHOOK_URL`, `GOOGLE_SHEETS_WEBHOOK_SECRET`, Apps Script deployment; never reveal secrets.
-- Blank admin styling: check `public/css/the-borrow-admin.css` exists and reload browser (Cmd+Shift+R).
-- `view [admin.dresses.index] not found`: install the prior luxury storefront starter containing inventory templates; this add-on reuses them and does not overwrite them.
-
-## Production notes
-
-Not yet ready for real online payments. Beyond admin authentication, consider optional MFA, password reset using verified mail, hosted HTTPS, backups, monitoring, support workflow for refunds/chargebacks, and payment reconciliation. The test PayMongo integration still needs successful end-to-end verification with test account and webhook. A manual deposit receipt action must never be used as proof of payment unless independently verified.
+Technical documentation and AI disclosure are submitted separately according to the course guide. The repository link and actual last commit date belong in the final documentation.

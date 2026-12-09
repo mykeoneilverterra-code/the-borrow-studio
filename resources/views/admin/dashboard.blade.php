@@ -1,4 +1,4 @@
-@extends('layouts.admin')
+@extends('layouts.admin-focus')
 @section('title', 'Overview')
 @section('section_label', 'OVERVIEW')
 @section('content')
@@ -35,7 +35,7 @@
         </section>
         <section class="tbs-overview-panel" id="todays-schedule" aria-labelledby="tbs-schedule-title">
             <div class="tbs-overview-panel-top">
-                <div><h2 id="tbs-schedule-title">Pickup, shipping & returns</h2><p>Today and the next 6 days</p></div>
+                <div><h2 id="tbs-schedule-title">Courier dispatch & returns</h2><p>Today and the next 6 days</p></div>
                 <a href="{{ route('admin.studio.calendar') }}" class="tbs-overview-more">Calendar ↗</a>
             </div>
             @forelse($schedule as $event)
@@ -55,7 +55,7 @@
         @forelse($recent as $rental)
             <a href="{{ route('admin.rentals.show', $rental) }}" class="tbs-overview-row tbs-overview-recent-row">
                 <span class="tbs-overview-recent-dress"><strong>{{ $rental->dress?->name ?? 'Removed dress' }}</strong><small>{{ $rental->reference }} · {{ $rental->start_date?->format('M j') ?? '—' }}–{{ $rental->return_date?->format('M j, Y') ?? '—' }}</small></span>
-                <span class="tbs-overview-recent-status">{{ ucwords(str_replace('_', ' ', $rental->status)) }}</span><span aria-hidden="true">↗</span>
+                <span class="tbs-overview-recent-status">{{ $rental->operationalStatusLabel() }}</span><span aria-hidden="true">↗</span>
             </a>
         @empty
             <p class="tbs-overview-empty">No bookings yet.</p>

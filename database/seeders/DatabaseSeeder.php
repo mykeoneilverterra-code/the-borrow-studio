@@ -59,9 +59,9 @@ class DatabaseSeeder extends Seeder
                 'color' => $color,
                 'description' => 'A dress from The Borrow Studio collection. See the photo for measurements; please confirm fit and rental terms before booking.',
                 'image_url' => '/images/dresses/'.$file,
-                // No verified prices were supplied. Set real rates in /admin/dresses.
-                'rental_price' => 0,
-                'deposit' => 0,
+                // Match the published rental policy for newly seeded demo inventory.
+                'rental_price' => config('borrow_terms.rental_fee', 500),
+                'deposit' => config('borrow_terms.security_deposit', 1000),
                 'is_active' => true,
                 'is_featured' => true,
             ]);

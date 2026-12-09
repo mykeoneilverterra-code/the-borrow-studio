@@ -282,3 +282,14 @@ body.boutique-site a {text-decoration:none}
 @media (prefers-reduced-motion:reduce) {
   .bs-rental-slide {transition:none!important}
 }
+
+/* Accessible keyboard navigation shared by all customer-facing pages. */
+.bs-skip-link {position:fixed;top:10px;left:12px;z-index:9999;padding:12px 16px;
+  background:#32271f;color:#fff;text-decoration:none;transform:translateY(-180%)}
+.bs-skip-link:focus {transform:translateY(0)}
+.boutique-site :where(a,button,input,select,textarea):focus-visible {outline:3px solid #8c643e;outline-offset:3px}
+@media (prefers-reduced-motion:reduce) {
+  .boutique-site *, .boutique-site *::before, .boutique-site *::after {
+    scroll-behavior:auto!important;animation-duration:0.01ms!important;
+    transition-duration:0.01ms!important}
+}

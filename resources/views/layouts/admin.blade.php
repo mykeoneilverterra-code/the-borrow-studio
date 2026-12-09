@@ -5,6 +5,7 @@
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#302720">
 <title>@yield('title','Management') | The Borrow Studio</title>
 <link rel="stylesheet" href="{{ asset('css/the-borrow-admin.css') }}?v=studio-v3-compact-v4">
+@stack('styles')
 </head>
 <body class="tbs-admin-body">
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -34,10 +35,11 @@
     <nav class="admin-nav" aria-label="Primary">
       @foreach([
         ['admin.dashboard','Overview','admin.dashboard'],
-        ['admin.rentals.index','Reservations','admin.rentals.*'],
+        ['admin.rentals.index','Smart bookings','admin.rentals.*'],
         ['admin.studio.calendar','Availability calendar','admin.studio.calendar'],
         ['admin.dresses.index','Dress collection','admin.dresses.*'],
         ['admin.studio.units','Physical inventory','admin.studio.units*'],
+        ['admin.studio.model-photos','Model photo review','admin.studio.model-photos*'],
         ['admin.studio.payments','Payments & deposits','admin.studio.payments'],
         ['admin.studio.customers','Customers','admin.studio.customers'],
         ['admin.studio.reports','Reports','admin.studio.reports'],
@@ -72,4 +74,5 @@
 </main>
 <footer class="admin-footer">© {{ now()->year }} The Borrow Studio <span>Private rental management · Philippine time</span></footer>
 </div></div>
+@stack('scripts')
 </body></html>

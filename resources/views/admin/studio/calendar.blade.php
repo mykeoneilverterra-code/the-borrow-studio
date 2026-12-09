@@ -1,4 +1,4 @@
-@extends('layouts.admin')
+@extends('layouts.admin-focus')
 @section('title','Availability calendar')
 @section('section_label','AVAILABILITY')
 @section('content')

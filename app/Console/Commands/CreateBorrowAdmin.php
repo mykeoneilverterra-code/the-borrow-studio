@@ -34,15 +34,26 @@ class CreateBorrowAdmin extends Command
             return self::FAILURE;
         }
 
+        // Admin V3 rejects administrators without an assigned role. Bootstrap
+        // one owner from the server console; subsequent users are staff and can
+        // be promoted by that owner through the staff-management screen.
+        $role = User::where('is_admin', true)->where('borrow_role', 'owner')->exists()
+            ? 'staff' : 'owner';
+
         $user = new User();
         $user->forceFill([
             'name' => $name,
             'email' => $email,
             'password' => Hash::make($password),
             'is_admin' => true,
+            'borrow_role' => $role,
+            'borrow_active' => true,
         ]);
         $user->save();
-        $this->info('Administrator account created. Go to /admin/login.');
+        $this->info('Administrator account created as '.$role.'. Go to /admin/login.');
+        if ($role === 'staff') {
+            $this->warn('An existing owner can adjust this account in Admin V3 → Staff.');
+        }
         $this->warn('Do not publish this terminal history or share credentials.');
         return self::SUCCESS;
     }

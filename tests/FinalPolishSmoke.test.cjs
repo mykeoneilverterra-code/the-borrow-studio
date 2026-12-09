@@ -1,0 +1,32 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const root = join(__dirname, '..');
+const read = p => fs.readFileSync(join(root, p), 'utf8');
+
+const site = read('resources/views/layouts/site.blade.php');
+const home = read('resources/views/storefront/index.blade.php');
+const focus = read('resources/views/admin/focus/review.blade.php');
+const dash = read('resources/views/admin/focus/dashboard.blade.php');
+const model = read('app/Models/Rental.php');
+const nav = read('resources/views/admin/focus/navigation.blade.php');
+const tracker = read('resources/views/storefront/track.blade.php');
+
+assert.match(site, />ABOUT US<\/a>/);
+assert.match(site, /#about/);
+assert.match(home, /id="about"/);
+assert.doesNotMatch(site, />OUR STUDIO<\/a>/i);
+assert.match(home, /requested courier delivery date/);
+assert.doesNotMatch(home, /Send your preferred pickup and return dates/);
+assert.match(home, /\/ 3 DAYS/);
+assert.match(focus, /\$depositCollected \? '✓':'3'/);
+assert.match(focus, /depositStatusLabel\(\)/);
+assert.match(focus, /Record handover to courier/);
+assert.match(focus, /Single garment \/ legacy stock/);
+assert.match(model, /'delivery' => 'Dispatched to courier'/);
+assert.match(model, /'refunded' => 'Fully refunded'/);
+assert.match(nav, /Deliveries &amp; returns/);
+assert.match(dash, /Paid rentals starting today/);
+assert.match(tracker, /operationalStatusLabel\(\$fulfillment\?->method\)/);
+assert.match(tracker, /depositStatusLabel\(\)/);
+console.log('PASS: Final Polish on exact uploaded current source — courier labels, deposit display, About Us, legacy inventory, tracker');
